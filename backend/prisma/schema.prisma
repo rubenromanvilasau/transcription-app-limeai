@@ -1,0 +1,41 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Patient {
+  id          String   @id @default(uuid())
+  name        String   @db.VarChar(255)
+  dateOfBirth DateTime @map("date_of_birth")
+  email       String?  @unique @db.VarChar(255)
+  phone       String?  @db.VarChar(50)
+  address     String?  @db.VarChar(500)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  
+  notes       Note[]
+
+  @@map("patients")
+}
+
+model Note {
+  id                  String   @id @default(uuid())
+  title               String   @db.VarChar(255)
+  transcription       String   @default("") @db.Text
+  notesText           String?  @map("notes_text") @db.VarChar(2000)
+  location            String   @db.VarChar(500) // S3 path
+  fileName            String   @map("file_name") @db.VarChar(255)
+  patientId           String   @map("patient_id")
+  transcriptionJobId  String?  @map("transcription_job_id") @db.VarChar(100) // AWS Transcribe job ID
+  transcriptionStatus String?  @map("transcription_status") @db.VarChar(20) // PENDING, IN_PROGRESS, COMPLETED, FAILED
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+  
+  patient             Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@map("notes")
+}

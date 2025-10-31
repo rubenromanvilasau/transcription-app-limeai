@@ -1,0 +1,94 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:16-alpine
+    container_name: medical-transcription-db-dev
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: medical_transcription
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data_dev:/var/lib/postgresql/data
+    networks:
+      - medical-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Backend API (development with hot reload)
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: medical-transcription-backend-dev
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      NODE_ENV: development
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/medical_transcription?schema=public
+      # AWS Transcribe Configuration
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_TRANSCRIBE_INPUT_BUCKET: ${AWS_TRANSCRIBE_INPUT_BUCKET}
+      AWS_TRANSCRIBE_OUTPUT_BUCKET: ${AWS_TRANSCRIBE_OUTPUT_BUCKET}
+      AWS_TRANSCRIBE_ROLE_ARN: ${AWS_TRANSCRIBE_ROLE_ARN}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      # Mount only source code for hot reload
+      - ./backend/src:/app/src
+      - ./backend/prisma:/app/prisma
+      - ./.env:/app/.env
+      - /app/node_modules
+    networks:
+      - medical-network
+    command: >
+      sh -c "npx prisma generate &&
+             npx prisma migrate deploy &&
+             npx prisma db seed || true &&
+             npm run dev"
+
+  # Frontend (Vite dev server - HOT RELOAD)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    container_name: medical-transcription-frontend-dev
+    restart: always
+    ports:
+      - "5173:5173"
+    environment:
+      # Vite dev server
+      VITE_API_URL: http://localhost:3000/api
+    depends_on:
+      - backend
+    volumes:
+      # Mount entire frontend directory for hot reload
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+      - ./frontend/index.html:/app/index.html
+      - ./frontend/vite.config.ts:/app/vite.config.ts
+      - ./frontend/tsconfig.json:/app/tsconfig.json
+      - /app/node_modules
+    networks:
+      - medical-network
+    command: npm run dev -- --host 0.0.0.0
+
+volumes:
+  postgres_data_dev:
+    driver: local
+
+networks:
+  medical-network:
+    driver: bridge

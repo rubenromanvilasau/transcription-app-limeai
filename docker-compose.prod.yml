@@ -1,0 +1,76 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:16-alpine
+    container_name: medical-transcription-db-prod
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: medical_transcription
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data_prod:/var/lib/postgresql/data
+    networks:
+      - medical-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: medical-transcription-backend-prod
+    restart: always
+    environment:
+      PORT: 3000
+      NODE_ENV: production
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD:-postgres}@db:5432/medical_transcription?schema=public
+      # AWS Transcribe Configuration
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_TRANSCRIBE_INPUT_BUCKET: ${AWS_TRANSCRIBE_INPUT_BUCKET}
+      AWS_TRANSCRIBE_OUTPUT_BUCKET: ${AWS_TRANSCRIBE_OUTPUT_BUCKET}
+      AWS_TRANSCRIBE_ROLE_ARN: ${AWS_TRANSCRIBE_ROLE_ARN}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./.env:/app/.env:ro
+    networks:
+      - medical-network
+    command: >
+      sh -c "npx prisma migrate deploy &&
+             npm run start"
+
+  # Frontend (Nginx)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: medical-transcription-frontend-prod
+    restart: always
+    ports:
+      - "80:80"
+    environment:
+      VITE_API_URL: http://localhost/api
+    depends_on:
+      - backend
+    networks:
+      - medical-network
+
+volumes:
+  postgres_data_prod:
+    driver: local
+
+networks:
+  medical-network:
+    driver: bridge
